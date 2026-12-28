@@ -1,4 +1,4 @@
-# Pilot: Testplan und bekannte Grenzen
+# Pilot: Stand, Rückmeldungen und bekannte Grenzen
 
 ## Was vorab geprüft wurde (Linux-Build-Umgebung, ohne Windows)
 - 43 automatische Tests: Befehle, Füllwörter, Fantasietexte, Wiederholungen, Satzzeichen, Ersetzungen, Bausteine, Leerzeichen, Pausenerkennung, Beispieldateien.
@@ -9,22 +9,7 @@
 **Nicht geprüft** (geht nur unter Windows): Tastenkürzel, Mikrofon, Einfügen in LibreOffice und Citrix, Mikrofon-Symbol ohne Fokus, Autostart, Töne.
 
 ## Testplan am Arbeitsplatz
-| # | Test | Erwartung |
-|---|---|---|
-| 1 | App starten, Modell herunterladen oder bereitstellen | Status „Bereit“, Erkennung „Lokal: Parakeet V3“ |
-| 2 | LibreOffice Writer: Pause kurz drücken, zwei Sätze mit Pause sprechen | Beide Sätze erscheinen nacheinander, mit Leerzeichen dazwischen |
-| 3 | Pause gedrückt halten, sprechen, loslassen | Text erscheint nach dem Loslassen |
-| 4 | „neuer Absatz“, „lösch das“, „Baustein Grußformel“ | Absatz, Löschen des letzten Textes, Baustein |
-| 5 | Testtext in LibreOffice **lokal** und **in Citrix (Workspace App)** | `Test: äöü ÄÖÜ ß € – „Anführung“ 123` erscheint unverändert |
-| 6 | Wie 5, aber Citrix im **Browser** | ebenso, sonst Profil für den Browser anlegen |
-| 7 | Citrix-Vollbild: Kürzel drücken | Diktat startet, sonst F13/Pause oder Symbol verwenden |
-| 8 | Klick auf das Mikrofon-Symbol, während LibreOffice aktiv ist | Text landet in LibreOffice |
-| 9 | Leise sprechen / Großraumbüro | Empfindlichkeit und Verstärkung einstellen |
-| 10 | 5 Minuten Fließtext | Kein Text geht verloren, Reihenfolge stimmt |
-| 11 | Autostart anhaken, neu anmelden | Symbol erscheint, Diktat ist bereit |
-| 12 | eLux / Citrix-Sitzung (falls möglich) | Mikrofon kommt an (Pegel), Erkennungszeit akzeptabel |
-
-Zu jedem Test bitte notieren, ob er geklappt hat und welche Auffälligkeiten es gab. Hilfreich sind auch Erkennungsfehler, die oft vorkommen; daraus lassen sich Ersetzungen ableiten.
+Die vollständigen Testfälle mit Bewertung, Fehlermeldungsvorlage und Standardtext stehen in [TESTSPEZIFIKATION.md](TESTSPEZIFIKATION.md), zum Ausfüllen in [Testprotokoll.xlsx](Testprotokoll.xlsx).
 
 ## Rückmeldungen aus dem Pilot
 | Datum | Beobachtung | Ursache | Behoben in |
