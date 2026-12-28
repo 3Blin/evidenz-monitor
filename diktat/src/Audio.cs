@@ -19,6 +19,7 @@ public sealed class Recorder : IDisposable
     int _speechMs, _silenceMs;
     bool _hadSpeech;
     int _pauseSplitMs;
+    float _minLevel = 0.008f, _noiseFactor = 3.0f, _gain = 1f;
 
     public event Action<float[]>? ChunkReady;
     public event Action<float>? Level;
@@ -47,12 +48,11 @@ public sealed class Recorder : IDisposable
         return index >= 0 && index < devs.Count ? index : -1;
     }
 
-    public void Start(int device, int pauseSplitMs)
+    /// <param name="sensitivity">1 = unempfindlich (laute Umgebung) … 5 = sehr empfindlich (leises Sprechen)</param>
+    public void Start(int device, int pauseSplitMs, int sensitivity = 3, double gain = 1.0)
     {
         Stop(false);
-        _chunk.Clear(); _frame.Clear();
-        _speechMs = _silenceMs = 0; _hadSpeech = false;
-        _pauseSplitMs = pauseSplitMs;
+        Reset(pauseSplitMs, sensitivity, gain);
         _wave = new WaveInEvent
         {
             DeviceNumber = device,
@@ -64,6 +64,22 @@ public sealed class Recorder : IDisposable
         _wave.RecordingStopped += (_, e) => { if (e.Exception != null) Error?.Invoke(e.Exception.Message); };
         _wave.StartRecording();
     }
+
+    /// <summary>Zustand zurücksetzen (auch für Tests ohne Mikrofon).</summary>
+    public void Reset(int pauseSplitMs, int sensitivity = 3, double gain = 1.0)
+    {
+        int i = Math.Clamp(sensitivity, 1, 5) - 1;
+        _minLevel = new[] { 0.02f, 0.012f, 0.008f, 0.005f, 0.003f }[i];
+        _noiseFactor = new[] { 4.0f, 3.5f, 3.0f, 2.5f, 2.0f }[i];
+        _gain = (float)Math.Clamp(gain, 0.5, 6.0);
+        _chunk.Clear(); _frame.Clear();
+        _speechMs = _silenceMs = 0; _hadSpeech = false;
+        _noise = 0.004f;
+        _pauseSplitMs = pauseSplitMs;
+    }
+
+    /// <summary>Rest ausgeben (für Tests).</summary>
+    public void Flush() { lock (_chunk) { if (_hadSpeech && _speechMs >= 250) Emit(); _chunk.Clear(); } }
 
     /// <summary>Aufnahme beenden; der Rest wird (falls Sprache enthalten) noch erkannt.</summary>
     public void Stop(bool flush = true)
@@ -83,13 +99,16 @@ public sealed class Recorder : IDisposable
         Level?.Invoke(0);
     }
 
-    void OnData(object? sender, WaveInEventArgs e)
+    void OnData(object? sender, WaveInEventArgs e) => Feed(e.Buffer, e.BytesRecorded);
+
+    /// <summary>16-bit-PCM-Daten verarbeiten (öffentlich für Tests).</summary>
+    public void Feed(byte[] buffer, int bytes)
     {
         lock (_chunk)
         {
-            for (int i = 0; i + 1 < e.BytesRecorded; i += 2)
+            for (int i = 0; i + 1 < bytes; i += 2)
             {
-                _frame.Add(BitConverter.ToInt16(e.Buffer, i) / 32768f);
+                _frame.Add(Math.Clamp(BitConverter.ToInt16(buffer, i) / 32768f * _gain, -1f, 1f));
                 if (_frame.Count == FrameSamples) ProcessFrame();
             }
         }
@@ -101,7 +120,7 @@ public sealed class Recorder : IDisposable
         float peak = 0;
         foreach (var v in _frame) { sum += v * v; peak = Math.Max(peak, Math.Abs(v)); }
         float rms = (float)Math.Sqrt(sum / _frame.Count);
-        bool speech = rms > Math.Max(0.008f, _noise * 3.0f);
+        bool speech = rms > Math.Max(_minLevel, _noise * _noiseFactor);
         if (!speech) _noise = _noise * 0.97f + rms * 0.03f;     // Grundrauschen nachführen
         _noise = Math.Clamp(_noise, 0.001f, 0.05f);
 

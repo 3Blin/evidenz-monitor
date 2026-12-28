@@ -83,9 +83,22 @@ public static class Win32
     [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr h);
     const uint CF_UNICODETEXT = 13, GMEM_MOVEABLE = 2;
 
+    /// <summary>Unsichtbares Fenster als Besitzer der Zwischenablage (ohne Besitzer schlägt SetClipboardData fehl).
+    /// Wird im Thread des Tastenkürzels angelegt, der eine Nachrichtenschleife hat.</summary>
+    public static IntPtr ClipboardOwner;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateWindowEx(uint exStyle, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
+
+    public static void CreateClipboardOwner()
+    {
+        if (ClipboardOwner == IntPtr.Zero)
+            ClipboardOwner = CreateWindowEx(0, "STATIC", "DiktatClipboard", 0, 0, 0, 0, 0, new IntPtr(-3) /* HWND_MESSAGE */, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    }
+
     static bool Open()
     {
-        for (int i = 0; i < 20; i++) { if (OpenClipboard(IntPtr.Zero)) return true; Thread.Sleep(25); }
+        for (int i = 0; i < 20; i++) { if (OpenClipboard(ClipboardOwner)) return true; Thread.Sleep(25); }
         return false;
     }
 
@@ -228,6 +241,7 @@ public sealed class HotkeyService : IDisposable
     public void Start(int mods, int vk)
     {
         _mods = mods; _vk = vk;
+        if (!OperatingSystem.IsWindows()) return;   // nur für Vorschau/Tests unter Linux
         _thread = new Thread(Loop) { IsBackground = true, Name = "Hotkey" };
         _thread.Start();
         _ready.Wait(2000);
@@ -236,6 +250,7 @@ public sealed class HotkeyService : IDisposable
     public bool Change(int mods, int vk)
     {
         _mods = mods; _vk = vk;
+        if (_thread == null) return true;
         _ready.Reset();
         PostThreadMessage(_tid, WM_APP, IntPtr.Zero, IntPtr.Zero);
         _ready.Wait(2000);
@@ -245,6 +260,7 @@ public sealed class HotkeyService : IDisposable
     void Register()
     {
         UnregisterHotKey(IntPtr.Zero, 1);
+        if (_vk == 0) { LastError = null; _ready.Set(); return; }   // vorübergehend abgeschaltet
         LastError = RegisterHotKey(IntPtr.Zero, 1, (uint)_mods | MOD_NOREPEAT, (uint)_vk)
             ? null : "Tastenkürzel ist bereits von einem anderen Programm belegt.";
         _ready.Set();
@@ -253,6 +269,7 @@ public sealed class HotkeyService : IDisposable
     void Loop()
     {
         _tid = GetCurrentThreadId();
+        Win32.CreateClipboardOwner();
         Register();
         while (GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
         {
@@ -262,7 +279,7 @@ public sealed class HotkeyService : IDisposable
         UnregisterHotKey(IntPtr.Zero, 1);
     }
 
-    public bool IsKeyDown() => Win32.IsDown((ushort)_vk);
+    public bool IsKeyDown() => _thread != null && Win32.IsDown((ushort)_vk);
 
     public void Dispose()
     {

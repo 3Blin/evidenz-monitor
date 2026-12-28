@@ -134,6 +134,59 @@ public sealed class ServerEngine : ISpeechEngine
 
 public static class ModelDownloader
 {
+    /// <summary>Lädt das Parakeet-Paket und entpackt die benötigten Dateien direkt beim Herunterladen.</summary>
+    public static async Task<string> DownloadParakeetAsync(Action<double> progress, CancellationToken ct)
+    {
+        var dir = Path.Combine(Settings.ModelDir, Settings.ParakeetFolder);
+        var tmpDir = dir + ".part";
+        if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
+        Directory.CreateDirectory(tmpDir);
+        var archive = Path.Combine(Settings.ModelDir, "parakeet.tar.bz2.part");
+        using (var http = new HttpClient { Timeout = TimeSpan.FromHours(2) })
+        using (var resp = await http.GetAsync(Settings.ParakeetUrl, HttpCompletionOption.ResponseHeadersRead, ct))
+        {
+            resp.EnsureSuccessStatusCode();
+            long total = resp.Content.Headers.ContentLength ?? 480_000_000L;
+            await using var src = await resp.Content.ReadAsStreamAsync(ct);
+            await using var dst = File.Create(archive);
+            var buf = new byte[1 << 20];
+            long done = 0;
+            int n;
+            while ((n = await src.ReadAsync(buf, ct)) > 0)
+            {
+                await dst.WriteAsync(buf.AsMemory(0, n), ct);
+                done += n;
+                progress(0.8 * Math.Min(1, done / (double)total));
+            }
+        }
+        try
+        {
+            // Entpacken (dauert je nach PC 1–2 Minuten)
+            await Task.Run(() =>
+            {
+                using var fs = File.OpenRead(archive);
+                using var reader = SharpCompress.Readers.ReaderFactory.Open(fs);
+                while (reader.MoveToNextEntry())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    progress(0.8 + 0.19 * Math.Min(1, fs.Position / (double)fs.Length));
+                    if (reader.Entry.IsDirectory) continue;
+                    var name = Path.GetFileName(reader.Entry.Key ?? "");
+                    if (!(name.EndsWith(".onnx") || name.EndsWith(".weights") || name == "tokens.txt")) continue;
+                    using var outFile = File.Create(Path.Combine(tmpDir, name));
+                    reader.WriteEntryTo(outFile);
+                }
+            }, ct);
+        }
+        finally { try { File.Delete(archive); } catch { } }
+        if (!Settings.ParakeetFiles.All(f => File.Exists(Path.Combine(tmpDir, f))))
+            throw new InvalidDataException("Das Paket enthielt nicht alle Modelldateien.");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        Directory.Move(tmpDir, dir);
+        progress(1);
+        return dir;
+    }
+
     public static async Task<string> DownloadAsync(ModelInfo model, Action<double> progress, CancellationToken ct)
     {
         Directory.CreateDirectory(Settings.ModelDir);
@@ -159,4 +212,59 @@ public static class ModelDownloader
         File.Move(tmp, target, true);
         return target;
     }
+}
+
+/// <summary>Parakeet V3 (NVIDIA, über sherpa-onnx): sehr schnell auf normalen CPUs, mit Satzzeichen und Großschreibung.</summary>
+public sealed class ParakeetEngine : ISpeechEngine
+{
+    readonly string _dir;
+    readonly int _threads;
+    SherpaOnnx.OfflineRecognizer? _rec;
+    readonly SemaphoreSlim _lock = new(1, 1);
+
+    public ParakeetEngine(string dir, int threads)
+    {
+        _dir = dir;
+        _threads = threads > 0 ? threads : Math.Max(1, Math.Min(8, Environment.ProcessorCount - 1));
+    }
+
+    public string Name => "Lokal: Parakeet V3";
+
+    SherpaOnnx.OfflineRecognizer Create()
+    {
+        var c = new SherpaOnnx.OfflineRecognizerConfig();
+        c.ModelConfig.Transducer.Encoder = Path.Combine(_dir, "encoder.int8.onnx");
+        c.ModelConfig.Transducer.Decoder = Path.Combine(_dir, "decoder.int8.onnx");
+        c.ModelConfig.Transducer.Joiner = Path.Combine(_dir, "joiner.int8.onnx");
+        c.ModelConfig.Tokens = Path.Combine(_dir, "tokens.txt");
+        c.ModelConfig.ModelType = "nemo_transducer";
+        c.ModelConfig.NumThreads = _threads;
+        c.ModelConfig.Provider = "cpu";
+        c.DecodingMethod = "greedy_search";
+        return new SherpaOnnx.OfflineRecognizer(c);
+    }
+
+    public async Task WarmUpAsync(CancellationToken ct)
+    {
+        await TranscribeAsync(new float[Recorder.Rate / 2], "de", "", ct);
+    }
+
+    public async Task<string> TranscribeAsync(float[] samples, string language, string prompt, CancellationToken ct)
+    {
+        await _lock.WaitAsync(ct);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                _rec ??= Create();
+                using var s = _rec.CreateStream();
+                s.AcceptWaveform(Recorder.Rate, samples);
+                _rec.Decode(s);
+                return s.Result.Text.Trim();
+            }, ct);
+        }
+        finally { _lock.Release(); }
+    }
+
+    public void Dispose() { _rec?.Dispose(); _rec = null; }
 }

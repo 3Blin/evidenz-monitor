@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace Diktat;
 
 public enum HotkeyMode { Automatisch, Halten, Umschalten }
-public enum EngineKind { Lokal, Server }
+public enum EngineKind { Parakeet, Whisper, Server }
 public enum InsertMode { Tippen, Einfuegen }
 
 public class AppProfile
@@ -18,6 +18,20 @@ public class Replacement
 {
     public string From { get; set; } = "";
     public string To { get; set; } = "";
+}
+
+public class Snippet
+{
+    public string Trigger { get; set; } = "";
+    public string Text { get; set; } = "";
+}
+
+/// <summary>Von der IT bereitgestellte gemeinsame Listen (Wörterbuch, Ersetzungen, Bausteine).</summary>
+public class SharedData
+{
+    public List<string> Vocabulary { get; set; } = new();
+    public List<Replacement> Replacements { get; set; } = new();
+    public List<Snippet> Snippets { get; set; } = new();
 }
 
 public record ModelInfo(string Id, string Label, int SizeMb)
@@ -36,8 +50,8 @@ public class Settings
     public string MicName { get; set; } = "";
 
     // Erkennung
-    public EngineKind Engine { get; set; } = EngineKind.Lokal;
-    public string Model { get; set; } = "large-v3-turbo-q5_0";
+    public EngineKind Engine { get; set; } = EngineKind.Parakeet;
+    public string Model { get; set; } = "small";
     public string ModelPath { get; set; } = "";       // optional: eigene Modelldatei
     public int Threads { get; set; }                  // 0 = automatisch
     public bool FastShortAudio { get; set; } = true;
@@ -54,6 +68,20 @@ public class Settings
     public bool AutoSpace { get; set; } = true;
     public List<string> Vocabulary { get; set; } = new();
     public List<Replacement> Replacements { get; set; } = new();
+    public List<Snippet> Snippets { get; set; } = new()
+    {
+        new Snippet { Trigger = "Grußformel", Text = "Mit freundlichen Grüßen\n" },
+        new Snippet { Trigger = "Datum", Text = "{datum}" },
+    };
+    /// <summary>Pfad zu einer gemeinsamen Datei (z. B. Netzlaufwerk). Leer = diktat-gemeinsam.json neben der Exe.</summary>
+    public string SharedFile { get; set; } = "";
+
+    // Mikrofon
+    public int Sensitivity { get; set; } = 3;         // 1 (unempfindlich) … 5 (sehr empfindlich, leises Sprechen)
+    public double Gain { get; set; } = 1.0;           // Verstärkung
+
+    // Protokoll
+    public bool LogTexts { get; set; }                // diktierte Texte ins Protokoll schreiben (aus Datenschutzgründen aus)
 
     // Einfügen
     public InsertMode DefaultInsert { get; set; } = InsertMode.Tippen;
@@ -74,12 +102,44 @@ public class Settings
 
     public static readonly ModelInfo[] Models =
     {
-        new("base", "Base – sehr schnell, einfache Qualität", 142),
-        new("small", "Small – schnell, gute Qualität", 466),
-        new("large-v3-turbo-q5_0", "Large-v3-Turbo (komprimiert) – empfohlen", 547),
-        new("medium", "Medium – langsamer, gute Qualität", 1500),
-        new("large-v3-turbo", "Large-v3-Turbo (voll) – beste Qualität, groß", 1600),
+        new("base", "Base – schnell, einfache Qualität", 142),
+        new("small", "Small – mittel, ordentliche Qualität", 466),
+        new("large-v3-turbo-q5_0", "Large-v3-Turbo komprimiert – sehr gut, nur mit schnellem PC/Server", 547),
+        new("medium", "Medium – langsam", 1500),
+        new("large-v3-turbo", "Large-v3-Turbo voll – sehr gut, nur mit schnellem PC/Server", 1600),
     };
+
+    [JsonIgnore] public SharedData Shared { get; set; } = new();
+    [JsonIgnore] public IEnumerable<string> AllVocabulary => Vocabulary.Concat(Shared.Vocabulary).Where(v => v.Trim().Length > 0).Distinct();
+    [JsonIgnore] public IEnumerable<Replacement> AllReplacements => Replacements.Concat(Shared.Replacements);
+    [JsonIgnore] public IEnumerable<Snippet> AllSnippets => Snippets.Concat(Shared.Snippets);
+
+    public static readonly string[] ParakeetFiles = { "encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt" };
+    /// <summary>Offizielles Paket der sherpa-onnx-Entwickler (GitHub-Release), ca. 460 MB komprimiert.</summary>
+    public const string ParakeetUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
+    public const string ParakeetFolder = "parakeet-tdt-0.6b-v3-int8";
+
+    /// <summary>Ordner mit den Parakeet-Dateien (neben der Exe oder im Benutzerordner).</summary>
+    public static string? FindParakeet()
+    {
+        foreach (var dir in new[] { Path.Combine(AppContext.BaseDirectory, "modelle", ParakeetFolder), Path.Combine(ModelDir, ParakeetFolder) })
+            if (ParakeetFiles.All(f => File.Exists(Path.Combine(dir, f)))) return dir;
+        return null;
+    }
+
+    public void LoadShared()
+    {
+        var path = string.IsNullOrWhiteSpace(SharedFile) ? Path.Combine(AppContext.BaseDirectory, "diktat-gemeinsam.json") : SharedFile;
+        try
+        {
+            Shared = File.Exists(path) ? JsonSerializer.Deserialize<SharedData>(File.ReadAllText(path), Json) ?? new() : new();
+        }
+        catch (Exception ex)
+        {
+            Shared = new();
+            Log.Write("Gemeinsame Datei konnte nicht gelesen werden: " + ex.Message);
+        }
+    }
 
     [JsonIgnore] public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Diktat");
     [JsonIgnore] public static string ModelDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Diktat", "modelle");
@@ -95,11 +155,13 @@ public class Settings
         {
             try
             {
-                if (File.Exists(p) && JsonSerializer.Deserialize<Settings>(File.ReadAllText(p), Json) is { } s) return s;
+                if (File.Exists(p) && JsonSerializer.Deserialize<Settings>(File.ReadAllText(p), Json) is { } s) { s.LoadShared(); return s; }
             }
             catch { }
         }
-        return new Settings();
+        var d = new Settings();
+        d.LoadShared();
+        return d;
     }
 
     public void Save()

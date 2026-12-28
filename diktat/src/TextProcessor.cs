@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Diktat;
 
-public enum ActionKind { Text, Key, DeleteLast, Stop }
+public enum ActionKind { Text, Key, DeleteLast, Stop, Info }
 
 /// <summary>Ein Schritt, der nach der Erkennung ausgeführt wird: Text einfügen, Taste drücken, …</summary>
 public record DictAction(ActionKind Kind, string Value = "")
@@ -69,12 +69,31 @@ public static class TextProcessor
         text = Regex.Replace(text, @"[\[(\*][^\])\*]{1,30}[\])\*]", "").Trim();
         if (text.Length == 0) return result;
 
+        // Wiederholungsschleifen (typisch für Whisper bei kurzen Abschnitten) entfernen
+        text = Regex.Replace(text, @"(\b[^.!?]{8,}?[.!?,]?)(?:\s+\1){1,}", "$1", RegexOptions.IgnoreCase);
+        norm = Normalize(text);
+
         if (s.RemoveFillers)
         {
             text = Fillers.Replace(text, "").Trim();
             if (text.Length > 0) text = char.ToUpper(text[0]) + text[1..];
             norm = Normalize(text);
             if (text.Length == 0) return result;
+        }
+
+        // Textbaustein: „Baustein Grußformel“
+        if (s.SpokenCommands)
+        {
+            var m = Regex.Match(norm, @"^(text)?baustein (.+)$");
+            if (m.Success)
+            {
+                var wanted = m.Groups[2].Value;
+                var sn = s.AllSnippets.FirstOrDefault(x => Normalize(x.Trigger) == wanted)
+                         ?? s.AllSnippets.FirstOrDefault(x => Normalize(x.Trigger).Length > 0 &&
+                                (wanted.Contains(Normalize(x.Trigger)) || Normalize(x.Trigger).Contains(wanted)));
+                result.Add(sn != null ? DictAction.Text(ExpandPlaceholders(sn.Text)) : new DictAction(ActionKind.Info, $"Kein Baustein „{wanted}“ gefunden."));
+                return result;
+            }
         }
 
         // ganze Äußerung = Befehl?
@@ -101,7 +120,7 @@ public static class TextProcessor
         }
 
         // eigene Ersetzungen (ganze Wörter, Groß-/Kleinschreibung egal)
-        foreach (var r in s.Replacements)
+        foreach (var r in s.AllReplacements)
         {
             var from = r.From.Trim();
             if (from.Length == 0) continue;
@@ -117,6 +136,17 @@ public static class TextProcessor
         else text = text.Trim(' ');
         if (text.Length > 0) result.Add(DictAction.Text(text));
         return result;
+    }
+
+    /// <summary>Platzhalter in Bausteinen: {datum}, {uhrzeit}, {wochentag}; \n = Zeilenumbruch.</summary>
+    public static string ExpandPlaceholders(string t)
+    {
+        var de = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+        var now = DateTime.Now;
+        return t.Replace("\\n", "\n")
+            .Replace("{datum}", now.ToString("dd.MM.yyyy"), StringComparison.OrdinalIgnoreCase)
+            .Replace("{uhrzeit}", now.ToString("HH:mm"), StringComparison.OrdinalIgnoreCase)
+            .Replace("{wochentag}", now.ToString("dddd", de), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Leerzeichen zwischen zwei Diktaten, wenn nötig.</summary>
