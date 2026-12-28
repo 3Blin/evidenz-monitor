@@ -8,10 +8,17 @@
     <RootNamespace>Zeitkonto</RootNamespace>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
-    <PublishSingleFile>true</PublishSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
-    <Version>1.0.1</Version>
+    <!-- Auslieferung als Ordner statt gepackter Einzeldatei: Selbstentpackende, komprimierte Exe-Dateien
+         ähneln dem Verfahren, mit dem Schadsoftware sich tarnt, und lösen häufiger Virenscanner-Heuristiken aus. -->
+    <PublishSingleFile>false</PublishSingleFile>
+    <SatelliteResourceLanguages>de;en</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Version>1.1.0</Version>
+    <Product>Zeitkonto</Product>
+    <AssemblyTitle>Zeitkonto – Arbeitszeiterfassung</AssemblyTitle>
+    <Description>Persönliche Arbeitszeiterfassung mit Pomodoro-Themen; speichert nur lokal.</Description>
+    <Company>Eigenentwicklung</Company>
+    <Copyright>Eigenentwicklung, 2026</Copyright>
     <NoWarn>CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>

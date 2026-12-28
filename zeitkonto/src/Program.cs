@@ -255,6 +255,7 @@ static class Program
             catch { }
             return;
         }
+        if (OperatingSystem.IsWindows()) Win32.MigrateAutostart();
         App.Args = args;
         AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace().StartWithClassicDesktopLifetime(args);
     }

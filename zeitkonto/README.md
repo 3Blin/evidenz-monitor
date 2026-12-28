@@ -29,10 +29,27 @@ Alles bleibt lokal (`%APPDATA%\Zeitkonto`), keine Installation, keine Admin-Rech
 Das Fenster schließt sich in die Taskleiste (Symbol mit Fortschrittsring: grün = Arbeitstag läuft,
 orange = Thema, blau = Pomodoro-Pause). Beenden über Rechtsklick aufs Symbol.
 
+## Einrichten und Aktualisieren
+
+Ab Version 1.1.0 kommt Zeitkonto als **Ordner** statt als einzelne Exe. Den ganzen Ordner an seinen festen Platz legen
+(z. B. `C:\Users\<du>\Tools\Zeitkonto\`) und `Zeitkonto.exe` starten. Die übrigen Dateien (DLLs, .NET-Laufzeit)
+gehören dazu und müssen daneben liegen.
+*Warum ein Ordner:* Eine komprimierte, selbstentpackende Einzel-Exe ähnelt dem Verfahren, mit dem Schadsoftware sich
+tarnt. Virenscanner melden sie deshalb häufiger.
+
+**Autostart** („Mit Windows starten“) legt eine Verknüpfung im Autostart-Ordner an (`Win + R` → `shell:startup`).
+*Warum nicht mehr die Registry:* Den Schlüssel `HKCU\…\Run` nutzt auch Schadsoftware, Programme, die dort schreiben,
+werden kritischer bewertet. Die Verknüpfung ist außerdem sichtbar und lässt sich von Hand löschen.
+
+**Update von 1.0.x:** Alte `Zeitkonto.exe` beenden (Rechtsklick aufs Taskleistensymbol → Beenden) und löschen, den
+neuen Ordner ablegen und einmal starten. Ein vorhandener Registry-Autostart wird dabei automatisch auf die
+Verknüpfung umgestellt. Die erfassten Zeiten in `%APPDATA%\Zeitkonto` bleiben erhalten.
+Wird der Ordner später verschoben: Haken bei „Mit Windows starten“ einmal heraus- und wieder hineinsetzen.
+
 ## Bauen
 
 ```
 cd zeitkonto/src
 dotnet publish -c Release -o ../publish
 ```
-.NET 10 + Avalonia, eigenständige `Zeitkonto.exe` (Windows 10/11 x64).
+.NET 10 + Avalonia, Ordner mit `Zeitkonto.exe` und Laufzeit (Windows 10/11 x64).
