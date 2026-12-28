@@ -257,7 +257,16 @@ public class MainWindow : Window
 
     // ---------------------------------------------------------------- Einstellungen
 
+    // Beim Laden lösen gesetzte Häkchen IsCheckedChanged aus. Ohne diese Sperre würde
+    // SaveSettingsFromUi mitten im Laden die noch leeren Felder speichern und so
+    // Einstellungen bei jedem Start zurücksetzen.
     void LoadSettingsIntoUi()
+    {
+        _loadingDevices = true;
+        try { LoadSettingsIntoUiCore(); } finally { _loadingDevices = false; }
+    }
+
+    void LoadSettingsIntoUiCore()
     {
         _exe.Text = _s.WhisperExe;
         _model.SelectedItem = _s.Model;

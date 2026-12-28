@@ -57,5 +57,5 @@ cd meeting-rekorder/src
 dotnet publish -c Release -o ../publish
 ```
 
-.NET 8, Avalonia (Oberfläche), NAudio (WASAPI-Aufnahme). Ergebnis ist eine einzelne, eigenständige
+.NET 10, Avalonia (Oberfläche), NAudio (WASAPI-Aufnahme). Ergebnis ist eine einzelne, eigenständige
 `MeetingRekorder.exe` (Windows 10/11, x64) – .NET muss auf dem Ziel-PC nicht installiert sein.

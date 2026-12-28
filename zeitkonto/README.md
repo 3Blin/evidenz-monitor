@@ -35,4 +35,4 @@ orange = Thema, blau = Pomodoro-Pause). Beenden über Rechtsklick aufs Symbol.
 cd zeitkonto/src
 dotnet publish -c Release -o ../publish
 ```
-.NET 8 + Avalonia, eigenständige `Zeitkonto.exe` (Windows 10/11 x64).
+.NET 10 + Avalonia, eigenständige `Zeitkonto.exe` (Windows 10/11 x64).
