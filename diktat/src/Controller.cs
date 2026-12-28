@@ -23,6 +23,7 @@ public sealed class Controller : IDisposable
     bool _holding;
 
     IntPtr _target;
+    int _detectorSensitivity = -1;
     readonly Timer? _fgTimer;
     IntPtr _lastWindow;
     string? _lastInserted;
@@ -36,7 +37,7 @@ public sealed class Controller : IDisposable
     public string? HotkeyError => _hotkey.LastError;
 
     public event Action? Changed;
-    public event Action<float>? LevelChanged;
+    public event Action<float, bool>? LevelChanged;
     public event Action<HistoryItem>? Inserted;
     public event Action<string>? Message;
 
@@ -49,7 +50,7 @@ public sealed class Controller : IDisposable
             _queue.Writer.TryWrite(samples);
             Update();
         };
-        _rec.Level += l => LevelChanged?.Invoke(l);
+        _rec.Level += (l, sp) => LevelChanged?.Invoke(l, sp);
         _rec.Error += e => Fail("Mikrofon: " + e);
         _hotkey.Pressed += OnHotkey;
         _hotkey.Start(S.HotkeyModifiers, S.HotkeyVk);
@@ -176,6 +177,7 @@ public sealed class Controller : IDisposable
         if (!Win32.IsOwnWindow(fg)) _target = fg;
         try
         {
+            if (_detectorSensitivity != S.Sensitivity) { _rec.UseDetector(S.Sensitivity); _detectorSensitivity = S.Sensitivity; }
             _rec.Start(Recorder.ResolveDevice(S.MicDevice, S.MicName), S.PauseSplitMs, S.Sensitivity, S.Gain);
         }
         catch (Exception ex)
@@ -193,6 +195,8 @@ public sealed class Controller : IDisposable
         if (!Listening) return;
         _rec.Stop();
         if (S.Sounds) Win32.Tone(false);
+        Log.Write($"Aufnahme beendet: {_rec.StatTotalMs / 1000.0:0.0} s, davon Sprache {_rec.StatSpeechMs / 1000.0:0.0} s, " +
+                  $"{_rec.StatChunks} Abschnitte (Spracherkennung: {_rec.DetectorName})");
         Update();
     }
 

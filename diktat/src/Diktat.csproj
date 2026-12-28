@@ -10,7 +10,7 @@
     <SelfContained>true</SelfContained>
     <!-- bewusst KEINE gepackte Einzeldatei: weniger Fehlalarme bei Virenscannern -->
     <PublishSingleFile>false</PublishSingleFile>
-    <Version>0.9.0</Version>
+    <Version>0.9.1</Version>
     <Product>Diktat</Product>
     <Description>Lokale Diktiersoftware: Sprache wird offline erkannt und als Text in das aktive Fenster eingefügt.</Description>
     <Company>Eigenentwicklung</Company>
@@ -28,6 +28,10 @@
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
     <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.4" />
     <PackageReference Include="SharpCompress" Version="1.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Silero VAD (MIT-Lizenz, 0,6 MB) wird mitgeliefert: zuverlässige Erkennung, wann gesprochen wird -->
+    <None Include="modelle/silero_vad.onnx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- Nur die Windows-x64-Bibliotheken ausliefern (Whisper.net bringt alle Plattformen mit). -->
   <Target Name="TrimForeignRuntimes" AfterTargets="Publish">

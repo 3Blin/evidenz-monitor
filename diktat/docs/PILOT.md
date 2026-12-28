@@ -1,7 +1,7 @@
 # Pilot: Testplan und bekannte Grenzen
 
 ## Was vorab geprüft wurde (Linux-Build-Umgebung, ohne Windows)
-- 40 automatische Tests: Befehle, Füllwörter, Fantasietexte, Wiederholungen, Satzzeichen, Ersetzungen, Bausteine, Leerzeichen, Pausenerkennung, Beispieldateien.
+- 43 automatische Tests: Befehle, Füllwörter, Fantasietexte, Wiederholungen, Satzzeichen, Ersetzungen, Bausteine, Leerzeichen, Pausenerkennung, Beispieldateien.
 - Echte Erkennung mit Parakeet auf deutschen Testaufnahmen. Ein Satz wird in 0,1–0,5 s erkannt (4 Kerne), fehlerfrei bei der Beispielaufnahme der Modellentwickler und bei einer synthetischen Stimme. „Neuer Absatz“ wurde als Befehl erkannt.
 - Modell-Download und Entpacken über die App.
 - Darstellung aller Reiter.
@@ -25,6 +25,12 @@
 | 12 | eLux / Citrix-Sitzung (falls möglich) | Mikrofon kommt an (Pegel), Erkennungszeit akzeptabel |
 
 Zu jedem Test bitte notieren, ob er geklappt hat und welche Auffälligkeiten es gab. Hilfreich sind auch Erkennungsfehler, die oft vorkommen; daraus lassen sich Ersetzungen ableiten.
+
+## Rückmeldungen aus dem Pilot
+| Datum | Beobachtung | Ursache | Behoben in |
+|---|---|---|---|
+| 28.12.2026 | Bei allen Modellen kommt beim Sprechen zeitweise kein Text, dann plötzlich viel | Abschnitte wurden nur an Pausen ≥ 1,2 s geteilt, sonst erst nach etwa 25 s; die einfache Lautstärkeerkennung war zudem anfällig | 0.9.1: Silero VAD, Teilen an kurzen Pausen ab 4 s, spätestens nach 20 s |
+| 28.12.2026 | Virenscanner meldet die App | noch offen (Fundname wird benötigt) | – |
 
 ## Bekannte Grenzen
 - Mit **Parakeet** wirkt das Wörterbuch nicht. Fachbegriffe korrigiert man dort über **Ersetzungen**. Whisper nutzt das Wörterbuch, ist auf der CPU aber deutlich langsamer.

@@ -15,20 +15,39 @@
 
 Die App braucht **keine Administratorrechte**, keinen Dienst und keinen Treiber. Sie schreibt nicht in die Registry, außer über die Autostart-Verknüpfung im Benutzerprofil.
 
-### Sprachmodell zentral bereitstellen
-Paket (offiziell von den sherpa-onnx-Entwicklern, GitHub-Release):
-`https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2`
+### Sprachmodelle zentral bereitstellen (empfohlen)
+Die Modelle stammen von Dritten:
+- **Parakeet** liegt als Release-Datei im GitHub-Projekt *k2-fsa/sherpa-onnx*.
+- **Whisper** liegt bei Hugging Face im Projekt *ggerganov/whisper.cpp*.
 
-Entpacken und aus dem Paket diese Dateien in den Ordner `modelle\parakeet-tdt-0.6b-v3-int8\` legen:
-`encoder.int8.onnx`, `encoder.int8.weights`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt`.
-Liegt das Modell im Programmordner, muss es kein Benutzer herunterladen.
+Ob es diese Quellen dauerhaft gibt, garantiert niemand. Deshalb sollte das Haus **eine eigene Kopie** führen und die App darauf zeigen lassen.
+
+1. Dateien einmalig beschaffen und in eine **interne Ablage** legen (Softwareverteilung, Netzlaufwerk oder interner Webserver):
+   ```
+   \\server\software\Diktat\modelle\
+   ├─ parakeet-tdt-0.6b-v3-int8\        (entpackter Ordner, 5 Dateien)
+   │    encoder.int8.onnx, encoder.int8.weights, decoder.int8.onnx, joiner.int8.onnx, tokens.txt
+   ├─ sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2   (alternativ: das Originalpaket)
+   └─ ggml-small.bin, …                  (optional, Whisper)
+   ```
+2. In den Vorgaben (`diktat-standard.json`) `"ModelSource": "\\\\server\\software\\Diktat\\modelle"` setzen. Das kann auch eine `https://`-Adresse sein. Danach holt **„Modell herunterladen“** die Dateien von dort und nicht aus dem Internet.
+3. Noch einfacher geht es, wenn man den Ordner `parakeet-tdt-0.6b-v3-int8` direkt in den **Programmordner** unter `modelle\` legt. Dann ist nichts herunterzuladen.
+
+**Prüfsummen:** Die App prüft jede bereitgestellte Datei per SHA-256 und lehnt beschädigte oder veränderte Dateien ab. Die Sollwerte stehen im Code (`Settings.cs`) und in [KOMPONENTEN.md](KOMPONENTEN.md). Für die Prüfung von Hand:
+```
+Get-FileHash .\parakeet-tdt-0.6b-v3-int8\* -Algorithm SHA256
+```
+
+**Lizenz:** Parakeet steht unter CC-BY-4.0 und Whisper unter MIT. Beide dürfen intern kopiert und weitergegeben werden. Bei Parakeet ist die Namensnennung Pflicht; sie steht in der App.
+
+**Silero VAD** (`modelle\silero_vad.onnx`, 0,6 MB, MIT) erkennt, *wann* gesprochen wird. Es wird mit dem Programm ausgeliefert und braucht keinen Download.
 
 ## 2. Netzwerk
 
 Im Normalbetrieb mit **Parakeet oder Whisper lokal** baut die App **keine Netzwerkverbindung** auf.
 
 Netzwerkzugriffe gibt es nur in drei Fällen:
-- **Klick auf „Modell herunterladen“**: Parakeet über `github.com` und `release-assets.githubusercontent.com`, Whisper über `huggingface.co` und dessen Dateiserver (`*.hf.co`). Wer das Modell zentral bereitstellt, braucht diese Freigaben nicht.
+- **Klick auf „Modell herunterladen“** ohne eingestellte Modellquelle: Parakeet über `github.com` und `release-assets.githubusercontent.com`, Whisper über `huggingface.co` und dessen Dateiserver (`*.hf.co`). Ist `ModelSource` gesetzt, wird nur diese interne Quelle verwendet.
 - **Engine „Server im eigenen Netz“**: Die App schickt Audio als WAV an die eingestellte Adresse.
 - Die **gemeinsame Listen-Datei** auf einem Netzlaufwerk (SMB) wird gelesen.
 

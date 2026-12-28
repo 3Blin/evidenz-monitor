@@ -264,7 +264,7 @@ public sealed class MainWindow : Window
                     var dir = Settings.FindParakeet();
                     engineInfo.Children.Add(Hint(dir != null ? "✔ Parakeet-Modell vorhanden: " + dir
                         : "Parakeet-Modell fehlt (ca. 640 MB). Herunterladen oder von der IT in den Ordner „modelle\\" + Settings.ParakeetFolder + "“ neben der Exe legen lassen."));
-                    if (dir == null) engineInfo.Children.Add(DownloadButton("Parakeet-Modell herunterladen", (prog, ct) => ModelDownloader.DownloadParakeetAsync(prog, ct), BuildEngineInfo));
+                    if (dir == null) engineInfo.Children.Add(DownloadButton("Parakeet-Modell herunterladen", (prog, ct) => ModelDownloader.DownloadParakeetAsync(_d.ModelSource.Trim(), prog, ct), BuildEngineInfo));
                     engineInfo.Children.Add(Hint("Parakeet erkennt die Sprache selbst und setzt Satzzeichen und Großschreibung. Sehr schnell auf normalen Prozessoren. Das Wörterbuch wird hier nur über die Ersetzungen berücksichtigt."));
                     break;
                 case EngineKind.Whisper:
@@ -281,7 +281,7 @@ public sealed class MainWindow : Window
                         if (f.Count > 0 && f[0].TryGetLocalPath() is { } lp) { _d.ModelPath = lp; BuildEngineInfo(); }
                     };
                     var row = new WrapPanel();
-                    if (path == null) row.Children.Add(Spaced(DownloadButton($"„{sel.Id}“ herunterladen", (prog, ct) => ModelDownloader.DownloadAsync(sel, prog, ct), BuildEngineInfo)));
+                    if (path == null) row.Children.Add(Spaced(DownloadButton($"„{sel.Id}“ herunterladen", (prog, ct) => ModelDownloader.DownloadAsync(sel, _d.ModelSource.Trim(), prog, ct), BuildEngineInfo)));
                     row.Children.Add(choose);
                     engineInfo.Children.Add(row);
                     engineInfo.Children.Add(Row("Sprache", Combo(new[] { "Deutsch", "Englisch", "Automatisch erkennen" },
@@ -313,6 +313,8 @@ public sealed class MainWindow : Window
                     break;
             }
         }
+        p.Children.Add(Row("Modellquelle", Text(_d.ModelSource, v => _d.ModelSource = v)));
+        p.Children.Add(Hint("Leer = öffentliche Quellen (Parakeet: GitHub, Whisper: Hugging Face). Für den Dienstbetrieb besser eine interne Ablage, z. B. \\\\server\\software\\Diktat\\modelle oder https://intranet/diktat/modelle. Jede Datei wird per Prüfsumme kontrolliert."));
         p.Children.Add(Row("Erkennung", Combo(new[] { "Parakeet V3 – lokal, schnell (empfohlen)", "Whisper – lokal, mit Wörterbuch-Unterstützung", "Server im eigenen Netz (für Thin Clients)" },
             (int)_d.Engine, i => { _d.Engine = (EngineKind)i; BuildEngineInfo(); })));
         BuildEngineInfo();

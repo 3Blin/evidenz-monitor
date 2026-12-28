@@ -132,73 +132,116 @@ public sealed class ServerEngine : ISpeechEngine
     public void Dispose() => _http.Dispose();
 }
 
+/// <summary>
+/// Beschafft Modelle aus einer internen Quelle (Ordner, Netzlaufwerk oder https) oder – wenn keine eingestellt ist –
+/// von den öffentlichen Quellen. Jede Datei wird per SHA-256 gegen die bekannte Prüfsumme geprüft.
+/// </summary>
 public static class ModelDownloader
 {
-    /// <summary>Lädt das Parakeet-Paket und entpackt die benötigten Dateien direkt beim Herunterladen.</summary>
-    public static async Task<string> DownloadParakeetAsync(Action<double> progress, CancellationToken ct)
+    static bool IsHttp(string s) => s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+    static string Join(string source, string name) => IsHttp(source) ? source.TrimEnd('/') + "/" + name : Path.Combine(source, name);
+
+    public static async Task<string> DownloadParakeetAsync(string source, Action<double> progress, CancellationToken ct)
     {
         var dir = Path.Combine(Settings.ModelDir, Settings.ParakeetFolder);
         var tmpDir = dir + ".part";
         if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
         Directory.CreateDirectory(tmpDir);
-        var archive = Path.Combine(Settings.ModelDir, "parakeet.tar.bz2.part");
-        using (var http = new HttpClient { Timeout = TimeSpan.FromHours(2) })
-        using (var resp = await http.GetAsync(Settings.ParakeetUrl, HttpCompletionOption.ResponseHeadersRead, ct))
+
+        // 1) interne Quelle mit bereits entpacktem Ordner
+        var srcDir = source.Length > 0 && !IsHttp(source) ? Path.Combine(source, Settings.ParakeetFolder) : "";
+        if (srcDir.Length > 0 && Directory.Exists(srcDir))
         {
-            resp.EnsureSuccessStatusCode();
-            long total = resp.Content.Headers.ContentLength ?? 480_000_000L;
-            await using var src = await resp.Content.ReadAsStreamAsync(ct);
-            await using var dst = File.Create(archive);
-            var buf = new byte[1 << 20];
-            long done = 0;
-            int n;
-            while ((n = await src.ReadAsync(buf, ct)) > 0)
+            var names = Settings.ParakeetFileSha256.Keys.ToArray();
+            for (int i = 0; i < names.Length; i++)
             {
-                await dst.WriteAsync(buf.AsMemory(0, n), ct);
-                done += n;
-                progress(0.8 * Math.Min(1, done / (double)total));
+                int k = i;
+                await FetchAsync(Path.Combine(srcDir, names[i]), Path.Combine(tmpDir, names[i]), p => progress((k + p) / names.Length * 0.9), ct);
             }
         }
-        try
+        else
         {
-            // Entpacken (dauert je nach PC 1–2 Minuten)
-            await Task.Run(() =>
+            // 2) Paket aus interner Quelle oder von GitHub
+            var archive = Path.Combine(Settings.ModelDir, "parakeet.tar.bz2.part");
+            var from = source.Length > 0 ? Join(source, Settings.ParakeetArchive) : Settings.ParakeetUrl;
+            try
             {
-                using var fs = File.OpenRead(archive);
-                using var reader = SharpCompress.Readers.ReaderFactory.Open(fs);
-                while (reader.MoveToNextEntry())
+                await FetchAsync(from, archive, p => progress(0.75 * p), ct);
+                progress(0.76);
+                await VerifyAsync(archive, Settings.ParakeetArchiveSha256, ct);
+                await Task.Run(() =>
                 {
-                    ct.ThrowIfCancellationRequested();
-                    progress(0.8 + 0.19 * Math.Min(1, fs.Position / (double)fs.Length));
-                    if (reader.Entry.IsDirectory) continue;
-                    var name = Path.GetFileName(reader.Entry.Key ?? "");
-                    if (!(name.EndsWith(".onnx") || name.EndsWith(".weights") || name == "tokens.txt")) continue;
-                    using var outFile = File.Create(Path.Combine(tmpDir, name));
-                    reader.WriteEntryTo(outFile);
-                }
-            }, ct);
+                    using var fs = File.OpenRead(archive);
+                    using var reader = SharpCompress.Readers.ReaderFactory.Open(fs);
+                    while (reader.MoveToNextEntry())
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        progress(0.8 + 0.15 * Math.Min(1, fs.Position / (double)fs.Length));
+                        if (reader.Entry.IsDirectory) continue;
+                        var name = Path.GetFileName(reader.Entry.Key ?? "");
+                        if (!Settings.ParakeetFileSha256.ContainsKey(name)) continue;
+                        using var outFile = File.Create(Path.Combine(tmpDir, name));
+                        reader.WriteEntryTo(outFile);
+                    }
+                }, ct);
+            }
+            finally { try { File.Delete(archive); } catch { } }
         }
-        finally { try { File.Delete(archive); } catch { } }
-        if (!Settings.ParakeetFiles.All(f => File.Exists(Path.Combine(tmpDir, f))))
-            throw new InvalidDataException("Das Paket enthielt nicht alle Modelldateien.");
+
+        foreach (var (name, sha) in Settings.ParakeetFileSha256)
+        {
+            var f = Path.Combine(tmpDir, name);
+            if (!File.Exists(f)) throw new InvalidDataException($"Modelldatei „{name}“ fehlt.");
+            await VerifyAsync(f, sha, ct);
+        }
         if (Directory.Exists(dir)) Directory.Delete(dir, true);
         Directory.Move(tmpDir, dir);
         progress(1);
+        Log.Write($"Parakeet-Modell bereitgestellt aus {(source.Length > 0 ? source : "GitHub")}, Prüfsummen in Ordnung.");
         return dir;
     }
 
-    public static async Task<string> DownloadAsync(ModelInfo model, Action<double> progress, CancellationToken ct)
+    public static async Task<string> DownloadAsync(ModelInfo model, string source, Action<double> progress, CancellationToken ct)
     {
         Directory.CreateDirectory(Settings.ModelDir);
         var target = Path.Combine(Settings.ModelDir, model.FileName);
         var tmp = target + ".part";
-        using var http = new HttpClient { Timeout = TimeSpan.FromHours(2) };
-        using var resp = await http.GetAsync(model.Url, HttpCompletionOption.ResponseHeadersRead, ct);
-        resp.EnsureSuccessStatusCode();
-        long total = resp.Content.Headers.ContentLength ?? model.SizeMb * 1024L * 1024L;
-        await using (var src = await resp.Content.ReadAsStreamAsync(ct))
-        await using (var dst = File.Create(tmp))
+        try
         {
+            await FetchAsync(source.Length > 0 ? Join(source, model.FileName) : model.Url, tmp, p => progress(0.95 * p), ct);
+            await VerifyAsync(tmp, model.Sha256, ct);
+            File.Move(tmp, target, true);
+        }
+        finally { try { File.Delete(tmp); } catch { } }
+        progress(1);
+        Log.Write($"Whisper-Modell {model.Id} bereitgestellt aus {(source.Length > 0 ? source : "Hugging Face")}, Prüfsumme in Ordnung.");
+        return target;
+    }
+
+    /// <summary>Datei von https oder aus einem Ordner/Netzlaufwerk holen.</summary>
+    static async Task FetchAsync(string from, string target, Action<double> progress, CancellationToken ct)
+    {
+        Stream src;
+        long total;
+        HttpClient? http = null;
+        HttpResponseMessage? resp = null;
+        if (IsHttp(from))
+        {
+            http = new HttpClient { Timeout = TimeSpan.FromHours(2) };
+            resp = await http.GetAsync(from, HttpCompletionOption.ResponseHeadersRead, ct);
+            resp.EnsureSuccessStatusCode();
+            total = resp.Content.Headers.ContentLength ?? 0;
+            src = await resp.Content.ReadAsStreamAsync(ct);
+        }
+        else
+        {
+            if (!File.Exists(from)) throw new FileNotFoundException("Nicht gefunden: " + from);
+            total = new FileInfo(from).Length;
+            src = File.OpenRead(from);
+        }
+        try
+        {
+            await using var dst = File.Create(target);
             var buf = new byte[1 << 20];
             long done = 0;
             int n;
@@ -206,11 +249,29 @@ public static class ModelDownloader
             {
                 await dst.WriteAsync(buf.AsMemory(0, n), ct);
                 done += n;
-                progress(Math.Min(1, done / (double)total));
+                if (total > 0) progress(Math.Min(1, done / (double)total));
             }
         }
-        File.Move(tmp, target, true);
-        return target;
+        finally
+        {
+            await src.DisposeAsync();
+            resp?.Dispose();
+            http?.Dispose();
+        }
+    }
+
+    public static async Task<string> Sha256Async(string path, CancellationToken ct)
+    {
+        await using var fs = File.OpenRead(path);
+        var hash = await System.Security.Cryptography.SHA256.HashDataAsync(fs, ct);
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    static async Task VerifyAsync(string path, string expected, CancellationToken ct)
+    {
+        var actual = await Sha256Async(path, ct);
+        if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Prüfsumme von „{Path.GetFileName(path).Replace(".part", "")}“ stimmt nicht – Datei beschädigt oder verändert. Erwartet {expected[..12]}…, erhalten {actual[..12]}….");
     }
 }
 

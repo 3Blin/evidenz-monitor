@@ -34,7 +34,7 @@ public class SharedData
     public List<Snippet> Snippets { get; set; } = new();
 }
 
-public record ModelInfo(string Id, string Label, int SizeMb)
+public record ModelInfo(string Id, string Label, int SizeMb, string Sha256)
 {
     public string FileName => $"ggml-{Id}.bin";
     public string Url => $"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{FileName}";
@@ -53,6 +53,8 @@ public class Settings
     public EngineKind Engine { get; set; } = EngineKind.Parakeet;
     public string Model { get; set; } = "small";
     public string ModelPath { get; set; } = "";       // optional: eigene Modelldatei
+    /// <summary>Interne Bezugsquelle für Modelle (Ordner/Netzlaufwerk oder https-Adresse). Leer = öffentliche Quellen.</summary>
+    public string ModelSource { get; set; } = "";
     public int Threads { get; set; }                  // 0 = automatisch
     public bool FastShortAudio { get; set; } = true;
     public string ServerUrl { get; set; } = "http://server:8000/v1/audio/transcriptions";
@@ -102,11 +104,12 @@ public class Settings
 
     public static readonly ModelInfo[] Models =
     {
-        new("base", "Base – schnell, einfache Qualität", 142),
-        new("small", "Small – mittel, ordentliche Qualität", 466),
-        new("large-v3-turbo-q5_0", "Large-v3-Turbo komprimiert – sehr gut, nur mit schnellem PC/Server", 547),
-        new("medium", "Medium – langsam", 1500),
-        new("large-v3-turbo", "Large-v3-Turbo voll – sehr gut, nur mit schnellem PC/Server", 1600),
+        // SHA-256 laut Hugging Face (ggerganov/whisper.cpp), Stand 28.12.2026
+        new("base", "Base – schnell, einfache Qualität", 142, "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"),
+        new("small", "Small – mittel, ordentliche Qualität", 466, "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"),
+        new("large-v3-turbo-q5_0", "Large-v3-Turbo komprimiert – sehr gut, nur mit schnellem PC/Server", 547, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"),
+        new("medium", "Medium – langsam", 1500, "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208"),
+        new("large-v3-turbo", "Large-v3-Turbo voll – sehr gut, nur mit schnellem PC/Server", 1600, "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69"),
     };
 
     [JsonIgnore] public SharedData Shared { get; set; } = new();
@@ -118,6 +121,17 @@ public class Settings
     /// <summary>Offizielles Paket der sherpa-onnx-Entwickler (GitHub-Release), ca. 460 MB komprimiert.</summary>
     public const string ParakeetUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
     public const string ParakeetFolder = "parakeet-tdt-0.6b-v3-int8";
+    public const string ParakeetArchive = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
+    /// <summary>SHA-256 des Pakets und der entpackten Dateien (ermittelt am 28.12.2026).</summary>
+    public const string ParakeetArchiveSha256 = "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d";
+    public static readonly Dictionary<string, string> ParakeetFileSha256 = new()
+    {
+        ["encoder.int8.onnx"] = "d3b34b1c10a55f1346d8d7d9ab20e162ecda65dc128c3eb46cc80580d5e126ec",
+        ["encoder.int8.weights"] = "20ae5418d9d0a91e0ebe711d1c308dc01b63995aa7e46da42ab2b4e53106e98f",
+        ["decoder.int8.onnx"] = "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5",
+        ["joiner.int8.onnx"] = "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98",
+        ["tokens.txt"] = "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+    };
 
     /// <summary>Ordner mit den Parakeet-Dateien (neben der Exe oder im Benutzerordner).</summary>
     public static string? FindParakeet()

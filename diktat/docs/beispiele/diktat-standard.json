@@ -3,6 +3,7 @@
   "HotkeyVk": 19,
   "HotkeyMode": "Automatisch",
   "Engine": "Parakeet",
+  "ModelSource": "\\\\fileserver\\software\\Diktat\\modelle",
   "PauseSplitMs": 1200,
   "RemoveFillers": true,
   "SpokenCommands": true,

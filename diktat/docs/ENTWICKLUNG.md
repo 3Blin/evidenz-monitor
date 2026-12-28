@@ -8,7 +8,9 @@ diktat/
 │  ├─ Program.cs           Start, Einzelinstanz, Infobereich-Symbol, Hinweis-Fenster
 │  ├─ Controller.cs        Ablauf: Kürzel → Aufnahme → Erkennung (Warteschlange) → Nachbearbeitung → Einfügen
 │  ├─ Audio.cs             Mikrofon (NAudio/WinMM, 16 kHz mono) und Pausenerkennung (Energie-VAD)
-│  ├─ Engines.cs           Erkennung: ParakeetEngine (sherpa-onnx), LocalWhisperEngine (Whisper.net), ServerEngine (HTTP), Modell-Download
+│  ├─ Engines.cs           Erkennung: ParakeetEngine (sherpa-onnx), LocalWhisperEngine (Whisper.net), ServerEngine (HTTP),
+│  │                       ModelDownloader (interne Quelle oder öffentlich, SHA-256-Prüfung)
+│  ├─ modelle/silero_vad.onnx  Sprach-/Pausenerkennung (wird mitgeliefert)
 │  ├─ TextProcessor.cs     Befehle, Füllwörter, Fantasietexte, Wiederholungen, Satzzeichen, Ersetzungen, Bausteine
 │  ├─ Win32.cs             SendInput, Zwischenablage, Vordergrundfenster, RegisterHotKey, Töne, Autostart
 │  ├─ Settings.cs          Einstellungen (JSON), Vorgaben der IT, gemeinsame Listen, Modellsuche
@@ -22,7 +24,12 @@ diktat/
 
 ### Ablauf einer Äußerung
 1. `HotkeyService` (eigener Thread mit Nachrichtenschleife) meldet das Kürzel. Im Modus *Halten/Automatisch* fragt der Controller mit `GetAsyncKeyState` ab, wann die Taste losgelassen wird.
-2. `Recorder` sammelt 30-ms-Blöcke. Die Lautstärke wird gegen das laufend nachgeführte Grundrauschen verglichen. Nach einer Pause (Standard 1,2 s, mit mindestens 0,4 s Sprache) gibt er den Abschnitt aus, spätestens nach etwa 25–29 s.
+2. `Recorder` sammelt 32-ms-Blöcke. Ob gesprochen wird, entscheidet **Silero VAD** (`SileroDetector`, mitgeliefert). Nur als Rückfallebene wird die Lautstärke gegen ein nachgeführtes Grundrauschen verglichen (`EnergyDetector`). Dessen Grundrauschen steigt bewusst nur sehr langsam, sonst würde leise Sprache als Rauschen „gelernt“. So teilt der Recorder:
+   - nach einer deutlichen Pause (Einstellung, Standard 1,2 s),
+   - ab 4 s Abschnittslänge schon bei 0,3 s Pause,
+   - spätestens bei 20 s an der leisesten Stelle der letzten 4 s. Der Rest gehört dann zum nächsten Abschnitt, es geht nichts verloren.
+
+   *Hintergrund:* Bis 0.9.0 wurde nur bei 1,2 s Pause geteilt, sonst erst nach etwa 25 s. Bei flüssigem Diktat kam der Text dadurch in großen Blöcken mit langer Verzögerung (Rückmeldung aus dem Pilot).
 3. Die Abschnitte kommen in eine `Channel`-Warteschlange und werden **der Reihe nach** erkannt. Dadurch bleibt die Reihenfolge erhalten, auch wenn eine Erkennung länger dauert.
 4. `TextProcessor.Process` erzeugt `DictAction`s (Text, Taste, Löschen, Stopp, Hinweis).
 5. `Controller.Execute` wartet, bis Strg/Alt/Umschalt losgelassen sind, ermittelt das Profil des Zielprozesses und tippt bzw. fügt ein.

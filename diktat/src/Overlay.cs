@@ -48,7 +48,7 @@ public sealed class Overlay : Window
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _icon, _label, levelTrack } },
             Cursor = new Cursor(StandardCursorType.Hand),
         };
-        ToolTip.SetTip(_pill, "Klicken: Diktat starten/stoppen · Ziehen: verschieben");
+        ToolTip.SetTip(_pill, "Klicken: Diktat starten/stoppen · Ziehen: verschieben · Balken hell = Sprache erkannt");
         Content = new LayoutTransformControl { LayoutTransform = _scale, Child = _pill };
 
         _pill.PointerPressed += (_, e) => { _dragStart = e.GetPosition(this); _winStart = Position; _dragged = false; e.Pointer.Capture(_pill); };
@@ -78,7 +78,12 @@ public sealed class Overlay : Window
             PlaceInitially();
         };
         c.Changed += () => Dispatcher.UIThread.Post(Refresh);
-        c.LevelChanged += l => Dispatcher.UIThread.Post(() => _level.Width = 90 * Math.Clamp(l, 0, 1));
+        c.LevelChanged += (l, speech) => Dispatcher.UIThread.Post(() =>
+        {
+            // hell = als Sprache erkannt, blass = Geräusch/Stille
+            _level.Width = 90 * Math.Clamp(l, 0, 1);
+            _level.Background = speech ? Brushes.White : new SolidColorBrush(Color.FromArgb(110, 255, 255, 255));
+        });
         Refresh();
     }
 
